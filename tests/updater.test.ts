@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   UPDATE_COOLDOWN_MS, UPDATE_REPO_URL, compareSemver, extractLatestTagFromUrl,
-  extractReleaseNotesFromHtml, parseSemver, pickDownloadAsset, shouldAutoCheck
+  extractReleaseNotesFromHtml, isEmptyReleasesUrl, parseSemver, pickDownloadAsset, shouldAutoCheck
 } from '../electron/updateCore'
 
 describe('GitHub release checks', () => {
@@ -18,6 +18,16 @@ describe('GitHub release checks', () => {
     expect(extractLatestTagFromUrl(UPDATE_REPO_URL + '/releases/tag/v1.0.1?x=1')).toBe('v1.0.1')
     expect(extractLatestTagFromUrl('/releases/latest')).toBeNull()
     expect(extractLatestTagFromUrl('/releases/tag/v1.2.3%2Ffile')).toBeNull()
+  })
+
+  it('recognizes only the releases list as an empty releases page', () => {
+    expect(isEmptyReleasesUrl(UPDATE_REPO_URL + '/releases')).toBe(true)
+    expect(isEmptyReleasesUrl(UPDATE_REPO_URL + '/releases/')).toBe(true)
+    expect(isEmptyReleasesUrl(UPDATE_REPO_URL + '/releases?page=2')).toBe(true)
+    expect(isEmptyReleasesUrl('/releases/')).toBe(true)
+    expect(isEmptyReleasesUrl(UPDATE_REPO_URL + '/releases/tag/v1.0.0')).toBe(false)
+    expect(isEmptyReleasesUrl(UPDATE_REPO_URL + '/releases/latest')).toBe(false)
+    expect(isEmptyReleasesUrl('')).toBe(false)
   })
 
   it('limits plain text to the release notes, including nested blocks', () => {

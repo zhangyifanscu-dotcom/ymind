@@ -21,6 +21,12 @@ const releases = createServer((req, res) => {
       return res.writeHead(302, { Location: '/releases/tag/v1.1.0' }).end()
     }
     if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.0">Latest</a>')
+    if (releaseMode === 'empty') {
+      return res.writeHead(302, { Location: '/releases' }).end()
+    }
+  }
+  if (req.url === '/releases') {
+    return res.end('<html><body><h1>There aren’t any releases here</h1></body></html>')
   }
   if (req.url === '/releases/tag/v1.1.0') return res.end(notes)
   res.writeHead(404).end()
@@ -192,11 +198,23 @@ try {
   releaseMode = 'html'
   assert.equal(await page.evaluate(async () =>
     (await window.electronAPI.checkForUpdates({ manual: true })).status), 'up-to-date')
+  // A repository with no published releases redirects /releases/latest to
+  // /releases (200 OK, no tags): that is up-to-date, not a connection error.
+  releaseMode = 'empty'
+  await page.evaluate(() => window.electronAPI.setUpdatePrefs({ lastCheckedAt: 0 }))
+  const emptyRelease = await page.evaluate(async () =>
+    window.electronAPI.checkForUpdates({ manual: true }))
+  assert.equal(emptyRelease.status, 'up-to-date')
+  assert.equal(emptyRelease.currentVersion, '1.0.0')
+  assert.equal(emptyRelease.releaseUrl, updateBase + '/releases')
+  assert.equal('latestVersion' in emptyRelease, false)
+  assert.equal((await prefs()).lastCheckedAt, emptyRelease.checkedAt)
+  assert.ok(emptyRelease.checkedAt > 0)
   releaseMode = '404'
   assert.equal(await page.evaluate(async () =>
     (await window.electronAPI.checkForUpdates({ manual: true })).status), 'error')
   releaseMode = 'redirect'
-  console.log('Startup banner, manual updates, preferences, HTML fallback and 404 passed.')
+  console.log('Startup banner, manual updates, preferences, HTML fallback, empty releases and 404 passed.')
 
   // About modal: brand, version, authors, real clipboard copy + toast.
   await openFileMenu()

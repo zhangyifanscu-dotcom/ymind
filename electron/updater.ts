@@ -1,10 +1,10 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, net, session } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { UpdateCheckResult, UpdatePrefs } from './api'
 import {
   UPDATE_REPO_URL, compareSemver, extractLatestTagFromUrl, extractReleaseNotesFromHtml,
-  parseSemver, pickDownloadAsset, shouldAutoCheck
+  isEmptyReleasesUrl, parseSemver, pickDownloadAsset, shouldAutoCheck
 } from './updateCore'
 
 const defaults: UpdatePrefs = { autoCheck: true, lastCheckedAt: 0, ignoredVersion: '' }
@@ -43,7 +43,28 @@ export function registerUpdateIpc(atomicWrite: (path: string, data: string) => P
     return result
   }
 
-  async function checkForUpdates(manual: boolean): Promise<UpdateCheckResult> {
+  /**
+   * `net.fetch` uses Chromium's network stack (and therefore the system proxy),
+   * but its Response.url is empty in Electron. Track the redirect chain with
+   * webRequest so the final URL is still available.
+   */
+  async function fetchReleasePage(url: string, init: RequestInit) {
+    const webRequest = session.defaultSession.webRequest
+    let finalUrl = url
+    let tracking = true
+    webRequest.onBeforeRedirect({ urls: ['*://*/*'] }, (details) => {
+      if (tracking && details.url === finalUrl) finalUrl = details.redirectURL
+    })
+    try {
+      const response = await net.fetch(url, init)
+      return { response, finalUrl }
+    } finally {
+      tracking = false
+      webRequest.onBeforeRedirect(null)
+    }
+  }
+
+  async function runUpdateCheck(manual: boolean): Promise<UpdateCheckResult> {
     const currentVersion = app.getVersion()
     const prefs = await getPrefs()
     if (!manual && !shouldAutoCheck(prefs, Date.now())) {
@@ -53,18 +74,24 @@ export function registerUpdateIpc(atomicWrite: (path: string, data: string) => P
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 10000)
     try {
-      const response = await fetch(base + '/releases/latest', {
+      const { response, finalUrl } = await fetchReleasePage(base + '/releases/latest', {
         redirect: 'follow',
         headers: { 'User-Agent': 'Ymind/' + currentVersion },
         signal: controller.signal
       })
       if (!response.ok) throw new Error('Release unavailable')
       const html = await response.text()
-      const tag = extractLatestTagFromUrl(response.url) ??
+      const tag = extractLatestTagFromUrl(finalUrl) ??
         extractLatestTagFromUrl(html.match(/\/releases\/tag\/v[\w.+-]+/)?.[0] ?? '')
-      if (!tag) throw new Error('Missing release tag')
-      const latestVersion = tag.replace(/^v/, '')
       const checkedAt = Date.now()
+      if (!tag) {
+        if (isEmptyReleasesUrl(finalUrl)) {
+          await setPrefs({ lastCheckedAt: checkedAt })
+          return { status: 'up-to-date', currentVersion, releaseUrl: base + '/releases', checkedAt }
+        }
+        throw new Error('Missing release tag')
+      }
+      const latestVersion = tag.replace(/^v/, '')
       const saved = await setPrefs({ lastCheckedAt: checkedAt })
       const result = { currentVersion, latestVersion, checkedAt }
       const releaseUrl = base + '/releases/tag/' + tag
@@ -87,6 +114,14 @@ export function registerUpdateIpc(atomicWrite: (path: string, data: string) => P
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  // Only one redirect tracker is active at a time (webRequest supports a single listener).
+  let pendingCheck: Promise<unknown> = Promise.resolve()
+  function checkForUpdates(manual: boolean): Promise<UpdateCheckResult> {
+    const result = pendingCheck.then(() => runUpdateCheck(manual))
+    pendingCheck = result.catch(() => {})
+    return result
   }
 
   ipcMain.handle('updates:get', getPrefs)

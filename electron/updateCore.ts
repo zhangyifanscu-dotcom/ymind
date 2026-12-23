@@ -27,6 +27,16 @@ export function extractLatestTagFromUrl(finalUrl: string): string | null {
   }
 }
 
+/** GitHub redirects /releases/latest to the /releases list when no release exists yet. */
+export function isEmptyReleasesUrl(finalUrl: string): boolean {
+  try {
+    const pathname = new URL(finalUrl, UPDATE_REPO_URL).pathname.replace(/\/+$/, '')
+    return pathname.endsWith('/releases')
+  } catch {
+    return false
+  }
+}
+
 export function extractReleaseNotesFromHtml(html: string): string {
   const start = /<div\b[^>]*\bclass\s*=\s*["'][^"']*\bmarkdown-body\b[^"']*["'][^>]*>/i.exec(html)
   if (!start) return ''

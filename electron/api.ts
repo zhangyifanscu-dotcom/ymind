@@ -11,7 +11,8 @@ export interface UpdatePrefs {
 export type UpdateCheckResult = { currentVersion: string; checkedAt: number } & (
   | { status: 'skipped'; latestVersion?: string }
   | { status: 'error'; message: string }
-  | { status: 'up-to-date'; latestVersion: string; releaseUrl: string }
+  // latestVersion is absent when the repository has no published release yet.
+  | { status: 'up-to-date'; latestVersion?: string; releaseUrl: string }
   | {
       status: 'update-available'
       latestVersion: string

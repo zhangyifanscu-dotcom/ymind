@@ -1,4 +1,4 @@
-import { app, ipcMain, safeStorage } from 'electron'
+import { app, ipcMain, net, safeStorage } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -215,7 +215,7 @@ async function performChat(
   let response: Response
   let raw = ''
   try {
-    response = await fetch(endpoint, {
+    response = await net.fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
