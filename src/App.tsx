@@ -41,6 +41,7 @@ import { PresentationOverlay } from './components/PresentationOverlay'
 import { TemplateGalleryModal, type GalleryTemplate } from './components/TemplateGalleryModal'
 import { OnboardingModal } from './components/OnboardingModal'
 import { AboutModal } from './components/AboutModal'
+import { UpdateBanner, UpdateModal, type AvailableUpdate } from './components/UpdateModal'
 import { AiPanel, type AiNodeAction, type AiPanelRequest } from './components/AiPanel'
 import {
   example,
@@ -130,6 +131,53 @@ export function App() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const [update, setUpdate] = useState<AvailableUpdate | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [updateStatus, setUpdateStatus] = useState('')
+  const manualRequested = useRef(false)
+
+  useEffect(() => {
+    const api = window.electronAPI
+    if (!api || onboardingOpen || manualRequested.current) return
+    let active = true
+    const timer = window.setTimeout(async () => {
+      if (manualRequested.current) return
+      const result = await api.checkForUpdates({ manual: false }).catch(() => null)
+      if (active && !manualRequested.current && result?.status === 'update-available') setUpdate(result)
+    }, 5000)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [onboardingOpen])
+
+  function dismissUpdate() {
+    setUpdateOpen(false)
+    setUpdate(null)
+  }
+
+  async function checkUpdates() {
+    const api = window.electronAPI
+    if (!api || checking) return
+    manualRequested.current = true
+    setChecking(true)
+    setUpdateStatus('')
+    if (!aboutOpen) notify('正在检查更新…')
+    const result = await api.checkForUpdates({ manual: true }).catch(() => null)
+    setChecking(false)
+    if (result?.status === 'update-available') {
+      setAboutOpen(false)
+      setUpdate(result)
+      setUpdateOpen(true)
+      return
+    }
+    const message = result?.status === 'up-to-date'
+      ? '当前已是最新版本 v' + result.currentVersion
+      : result?.status === 'error' ? result.message : '检查更新失败，请稍后重试'
+    setUpdateStatus(message)
+    if (!aboutOpen) notify(message)
+  }
   const [myTemplates, setMyTemplates] = useState<CustomTemplate[]>([])
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
@@ -431,6 +479,7 @@ export function App() {
     void setOnboardingSeen(true).catch(() => {})
   }
   function openAbout() {
+    setUpdateStatus('')
     stopEditing()
     setContextMenu(null)
     setOnboardingOpen(false)
@@ -555,7 +604,8 @@ export function App() {
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {})
   menuCommand.current = (command) => {
     // Mirror the keyboard handler: modal overlays own the shortcuts while open.
-    if (presenting || galleryOpen || onboardingOpen || aboutOpen) return
+    if (presenting || galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
+    if (command === 'check-updates') return void checkUpdates()
     if (command === 'new') create()
     else if (command === 'open') void open()
     else if (command === 'save') void save()
@@ -1041,7 +1091,7 @@ export function App() {
       // The presentation overlay owns the keyboard while it is on screen.
       if (presenting) return
       // Modal overlays own their Esc / Tab keys and block editing shortcuts.
-      if (galleryOpen || onboardingOpen || aboutOpen) return
+      if (galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
       // A selected floating topic owns Delete/Backspace/Enter/F2 (not while its input is active).
       if (floatingSelectedUid && !floatingEditingUid) {
         if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1167,6 +1217,7 @@ export function App() {
           onTemplates={openTemplates}
           onOnboarding={openOnboarding}
           onAbout={openAbout}
+          onCheckUpdates={checkUpdates}
           aiOpen={aiOpen}
           onAi={() => {
             if (aiOpen) {
@@ -1297,8 +1348,15 @@ export function App() {
         />
       )}
       {onboardingOpen && <OnboardingModal onClose={closeOnboarding} />}
+      {update && !onboardingOpen && !galleryOpen && !presenting && !aboutOpen && (
+        updateOpen ? <UpdateModal update={update} onClose={dismissUpdate} /> :
+          <UpdateBanner update={update} onClose={dismissUpdate} onDetails={() => setUpdateOpen(true)} />
+      )}
       {aboutOpen && (
         <AboutModal
+          onCheckUpdates={checkUpdates}
+          checking={checking}
+          updateStatus={updateStatus}
           onClose={() => setAboutOpen(false)}
           onOpenOnboarding={openOnboarding}
         />

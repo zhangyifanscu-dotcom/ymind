@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, dirname, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { runAiAssistantSmoke } from './ai-smoke-flow.mjs'
@@ -11,6 +13,22 @@ import { startMockAiServer } from './mock-ai-server.mjs'
 
 const folder = await mkdtemp(join(tmpdir(), 'ymind-test-'))
 const mockAi = await startMockAiServer()
+let releaseMode = 'redirect'
+const releases = createServer((req, res) => {
+  const notes = '<div class="markdown-body"><p>新增云端更新检查测试</p></div>'
+  if (req.url === '/releases/latest' && req.headers['user-agent'] === 'Ymind/1.0.0') {
+    if (releaseMode === 'redirect') {
+      return res.writeHead(302, { Location: '/releases/tag/v1.1.0' }).end()
+    }
+    if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.0">Latest</a>')
+  }
+  if (req.url === '/releases/tag/v1.1.0') return res.end(notes)
+  res.writeHead(404).end()
+})
+releases.listen(0, '127.0.0.1')
+await once(releases, 'listening')
+const updateBase = 'http://127.0.0.1:' + releases.address().port
+process.env.YMIND_UPDATE_BASE_URL = updateBase
 const file = join(folder, '测试导图.xmind')
 const exported = join(folder, '笔记导出.xmind')
 const pdfFile = join(folder, '测试导出.pdf')
@@ -137,10 +155,55 @@ try {
   await page.keyboard.press('Escape')
   await onboarding.waitFor({ state: 'detached' })
 
+  const updateBanner = page.locator('.update-banner')
+  const update = page.locator('.update-modal')
+  const prefs = async () => JSON.parse(await readFile(join(folder, 'update-prefs.json'), 'utf8'))
+  await updateBanner.waitFor({ timeout: 12000 })
+  assert.match(await updateBanner.innerText(), /发现新版本 Ymind v1\.1\.0/)
+  await updateBanner.getByText('查看详情').click()
+  await update.getByText('稍后提醒').click()
+  assert.ok((await prefs()).lastCheckedAt > 0)
+  assert.equal(await page.evaluate(async () => (await window.electronAPI.checkForUpdates()).status), 'skipped')
+  await openFileMenu()
+  await page.locator('.file-menu button', { hasText: '检查更新' }).click()
+  await update.waitFor()
+  assert.match(await update.innerText(), /当前版本 v1\.0\.0 → 最新版本 v1\.1\.0/)
+  assert.equal(await update.locator('.update-notes').innerText(), '新增云端更新检查测试')
+  if (process.platform === 'win32') {
+    assert.equal(await update.getByText('下载安装包').getAttribute('title'),
+      updateBase + '/releases/download/v1.1.0/Ymind-1.1.0-setup.exe')
+  }
+  await update.getByText('忽略此版本').click()
+  await update.waitFor({ state: 'detached' })
+  assert.equal((await prefs()).ignoredVersion, '1.1.0')
+  await page.evaluate(() => window.electronAPI.setUpdatePrefs({ lastCheckedAt: 0 }))
+  const ignored = await page.evaluate(() => window.electronAPI.checkForUpdates())
+  assert.equal(ignored.status, 'skipped')
+  assert.equal(ignored.latestVersion, '1.1.0')
+  await openFileMenu()
+  await page.locator('.file-menu button', { hasText: '关于软件' }).click()
+  const autoCheck = about.getByLabel('启动时自动检查更新')
+  await page.waitForFunction(() => document.querySelector('.update-settings input')?.checked)
+  await autoCheck.click()
+  await page.waitForFunction(() => !document.querySelector('.update-settings input').disabled)
+  assert.equal((await prefs()).autoCheck, false)
+  await about.getByText('检查更新', { exact: true }).click()
+  await update.getByText('稍后提醒').click()
+  releaseMode = 'html'
+  assert.equal(await page.evaluate(async () =>
+    (await window.electronAPI.checkForUpdates({ manual: true })).status), 'up-to-date')
+  releaseMode = '404'
+  assert.equal(await page.evaluate(async () =>
+    (await window.electronAPI.checkForUpdates({ manual: true })).status), 'error')
+  releaseMode = 'redirect'
+  console.log('Startup banner, manual updates, preferences, HTML fallback and 404 passed.')
+
   // About modal: brand, version, authors, real clipboard copy + toast.
   await openFileMenu()
   await page.locator('.file-menu button', { hasText: '关于软件' }).click()
   await about.waitFor()
+  await page.waitForFunction(() => !document.querySelector('.update-settings input')?.disabled)
+  assert.equal(await autoCheck.isChecked(), false)
   const aboutText = (await about.locator('.about-modal').textContent()).replace(/\s+/g, ' ')
   for (const needle of [
     'Ymind',
@@ -1292,6 +1355,7 @@ try {
   launched = undefined
   console.log('Unreadable launch argument surfaced a toast and kept the editor usable.')
 } finally {
+  releases.close()
   await launched?.close()
   await app?.close()
   await mockAi.close()

@@ -14,6 +14,7 @@ import type { Filter, MenuCommand, OpenedFile, RecentFile } from './api'
 import { extractLaunchFile } from './launch'
 import { buildPrintHtml, isPrintPngDataUrl } from './print'
 import { registerAiIpc } from './ai'
+import { registerUpdateIpc } from './updater'
 import { documentPathFor, isValidLocalPath } from './paths'
 
 const writable = new Set<string>()
@@ -250,6 +251,7 @@ async function printPng(dataUrl: unknown, title: unknown): Promise<boolean> {
 }
 function bindIPC() {
   registerAiIpc()
+  registerUpdateIpc(atomicWrite)
   ipcMain.handle('file:consumeLaunch', async () => {
     rendererReady = true
     const filePath = pendingLaunchPath
@@ -492,6 +494,7 @@ function installMacMenu() {
       label: 'Ymind',
       submenu: [
         { label: '关于 Ymind', click: () => sendMenuCommand('about') },
+        { label: '检查更新...', click: () => sendMenuCommand('check-updates') },
         { type: 'separator' },
         { role: 'services', label: '服务' },
         { type: 'separator' },

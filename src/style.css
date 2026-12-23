@@ -4122,6 +4122,73 @@ footer {
   background: linear-gradient(180deg, #ff7465, #e3453a);
 }
 
+.update-banner, .update-settings, .update-settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.update-banner {
+  position: fixed;
+  z-index: 50;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 96vw;
+  flex-wrap: wrap;
+  padding: 9px 12px 9px 18px;
+  border: 1px solid #e2e8f1;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 8px 32px #23345724;
+  -webkit-app-region: no-drag;
+}
+.update-settings {
+  margin-top: 16px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  accent-color: #e4453a;
+}
+.update-settings input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  outline: revert;
+}
+.update-settings .about-btn, .update-banner .about-btn {
+  flex: none;
+  height: 32px;
+}
+dialog.update-modal {
+  position: fixed;
+  margin: auto;
+  border: 0;
+  color: #253048;
+  max-height: 90vh;
+}
+.update-modal::backdrop {
+  background: #0f172a66;
+}
+.update-notes {
+  background: #f5f7fb;
+  padding: 16px;
+  border-radius: 12px;
+  text-align: left;
+  line-height: 1.7;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 32vh;
+  overflow: auto;
+}
+.update-actions {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
 .about-modal {
   position: relative;
   width: min(470px, 100%);

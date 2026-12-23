@@ -49,6 +49,9 @@ const api: DesktopAPI = {
   openRecentFile: (path) => ipcRenderer.invoke('recent:open', path),
   consumeLaunchFile: () => ipcRenderer.invoke('file:consumeLaunch'),
   getOnboardingSeen: () => ipcRenderer.invoke('onboarding:get'),
+  getUpdatePrefs: () => ipcRenderer.invoke('updates:get'),
+  setUpdatePrefs: (patch) => ipcRenderer.invoke('updates:set', patch),
+  checkForUpdates: (options) => ipcRenderer.invoke('updates:check', options?.manual === true),
   setOnboardingSeen: (seen) => ipcRenderer.invoke('onboarding:set', seen),
   onOpenFile: (listener) => {
     const handler = (_event: IpcRendererEvent, file: OpenedFile) => listener(file)

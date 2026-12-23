@@ -2,7 +2,25 @@ export type Filter = { name: string; extensions: string[] }
 export type OpenedFile = { filePath: string; dataBase64: string; ext: string }
 export type RecentFile = { path: string; name: string; openedAt: number }
 /** Actions triggered from the native macOS application menu. */
-export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'print' | 'about'
+export type MenuCommand = 'new' | 'open' | 'save' | 'save-as' | 'print' | 'about' | 'check-updates'
+export interface UpdatePrefs {
+  autoCheck: boolean
+  lastCheckedAt: number
+  ignoredVersion: string
+}
+export type UpdateCheckResult = { currentVersion: string; checkedAt: number } & (
+  | { status: 'skipped'; latestVersion?: string }
+  | { status: 'error'; message: string }
+  | { status: 'up-to-date'; latestVersion: string; releaseUrl: string }
+  | {
+      status: 'update-available'
+      latestVersion: string
+      releaseUrl: string
+      downloadUrl: string
+      downloadLabel: string
+      notes: string
+    }
+)
 export type AiProvider = 'deepseek' | 'qwen' | 'openai' | 'kimi' | 'ollama' | 'custom'
 export type AiChatRole = 'system' | 'user'
 export interface AiChatMessage {
@@ -36,6 +54,9 @@ export interface AiChatResult {
   model: string
 }
 export interface DesktopAPI {
+  getUpdatePrefs(): Promise<UpdatePrefs>
+  setUpdatePrefs(patch: Partial<UpdatePrefs>): Promise<UpdatePrefs>
+  checkForUpdates(options?: { manual?: boolean }): Promise<UpdateCheckResult>
   openFileDialog(): Promise<OpenedFile | null>
   readFileByPath(filePath: string): Promise<OpenedFile>
   readDroppedFile(file: File): Promise<OpenedFile>

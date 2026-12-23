@@ -41,13 +41,35 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 interface Props {
+  onCheckUpdates: () => void
+  checking: boolean
+  updateStatus: string
   onClose: () => void
   /** Switch directly to the Quick-Start Tutorial without leaving a modal behind. */
   onOpenOnboarding: () => void
 }
 
 /** The in-app "关于软件" dialog, also reachable from the macOS app menu. */
-export function AboutModal({ onClose, onOpenOnboarding }: Props) {
+export function AboutModal({ onClose, onOpenOnboarding, onCheckUpdates, checking, updateStatus }: Props) {
+  const [autoCheck, setAutoCheck] = useState<boolean>()
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    window.electronAPI?.getUpdatePrefs()
+      .then((prefs) => setAutoCheck(prefs.autoCheck))
+      .catch(() => setToast('读取更新设置失败'))
+  }, [])
+
+  async function toggleAutoCheck(value: boolean) {
+    setSaving(true)
+    try {
+      const prefs = await window.electronAPI!.setUpdatePrefs({ autoCheck: value })
+      setAutoCheck(prefs.autoCheck)
+    } catch {
+      setToast('保存更新设置失败')
+    } finally {
+      setSaving(false)
+    }
+  }
   const [toast, setToast] = useState('')
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
@@ -159,6 +181,22 @@ export function AboutModal({ onClose, onOpenOnboarding }: Props) {
           </div>
         </dl>
 
+        {window.electronAPI && (
+          <>
+            <div className="update-settings">
+              <label>
+                <input type="checkbox" checked={autoCheck ?? false}
+                  disabled={saving || autoCheck === undefined}
+                  onChange={(event) => void toggleAutoCheck(event.target.checked)} />
+                启动时自动检查更新
+              </label>
+              <button className="about-btn" disabled={checking} onClick={onCheckUpdates}>
+                {checking ? '正在检查…' : '检查更新'}
+              </button>
+            </div>
+            {updateStatus && <p role="status">{updateStatus}</p>}
+          </>
+        )}
         {toast && (
           <div className="about-toast" role="status">
             <Check size={14} aria-hidden />

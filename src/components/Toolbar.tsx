@@ -23,6 +23,7 @@ import {
   Presentation,
   Printer,
   Redo2,
+  RefreshCw,
   Save,
   SaveAll,
   Search,
@@ -85,6 +86,7 @@ interface Props {
   onTemplates: () => void
   onOnboarding: () => void
   onAbout: () => void
+  onCheckUpdates: () => void
   aiOpen: boolean
   onAi: () => void
 }
@@ -207,6 +209,12 @@ export function Toolbar(p: Props) {
                 <GraduationCap />
                 快速上手教程
               </button>
+              {window.electronAPI && (
+                <button onClick={p.onCheckUpdates}>
+                  <RefreshCw />
+                  检查更新
+                </button>
+              )}
               <button onClick={p.onAbout}>
                 <Info />
                 关于软件
