@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            artifact: ymind-windows-x64
+          - label: macOS arm64 + x64
+            os: macos-latest
+            artifact: ymind-macos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build Windows NSIS + portable installers
+        if: runner.os == 'Windows'
+        run: npm run dist:win
+
+      - name: Build macOS DMG + ZIP for arm64 and x64
+        if: runner.os == 'macOS'
+        # `npm run dist:mac` builds the runner's native arch; the extra flags
+        # make electron-builder emit both configured architectures.
+        run: npm run dist:mac -- --arm64 --x64
+        env:
+          # Unsigned/ad-hoc build: do not look for a Developer ID certificate.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            release/Ymind-*.exe
+            release/Ymind-*.dmg
+            release/Ymind-*.zip

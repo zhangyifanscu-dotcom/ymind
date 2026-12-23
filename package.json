@@ -1,0 +1,118 @@
+{
+  "name": "xmind-clone",
+  "version": "1.0.0",
+  "description": "Ymind · 多画布思维导图编辑器",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "npm run dev:electron",
+    "dev:web": "vite",
+    "dev:electron": "npm run build:electron && concurrently -k \"npm:dev:web\" \"wait-on http-get://127.0.0.1:5173 && electron . --dev\"",
+    "build:electron": "tsc -p electron/tsconfig.json",
+    "build": "npm run build:electron && tsc --noEmit && vite build",
+    "icon:render": "node scripts/render-icon.mjs",
+    "start": "electron .",
+    "test": "vitest run",
+    "dist": "npm run dist:win",
+    "dist:win": "npm run build && electron-builder --win nsis portable --x64",
+    "dist:mac": "npm run build && electron-builder --mac dmg zip",
+    "test:web": "node scripts/smoke.mjs",
+    "test:desktop": "node scripts/desktop-smoke.mjs"
+  },
+  "keywords": [],
+  "author": "Ymind",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
+    "katex": "^0.16.47",
+    "lucide-react": "^1.96.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "simple-mind-map": "0.14.0-fix.3"
+  },
+  "build": {
+    "appId": "cn.ymind.mindmap",
+    "productName": "Ymind",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ],
+      "icon": "public/ymind.ico",
+      "fileAssociations": [
+        {
+          "ext": "xmind",
+          "name": "Xmind 思维导图",
+          "description": "Xmind 思维导图文件",
+          "role": "Editor",
+          "icon": "public/ymind.ico"
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Ymind-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Ymind",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Ymind-${version}-setup.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "public/ymind.png",
+      "target": [
+        { "target": "dmg", "arch": ["arm64", "x64"] },
+        { "target": "zip", "arch": ["arm64", "x64"] }
+      ],
+      "artifactName": "Ymind-${version}-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "fileAssociations": [
+        {
+          "ext": "xmind",
+          "name": "Xmind 思维导图",
+          "role": "Editor"
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Ymind ${version}",
+      "iconSize": 100,
+      "contents": [
+        { "x": 130, "y": 220, "type": "file" },
+        { "x": 410, "y": 220, "type": "link", "path": "/Applications" }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/react": "18.3.33",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "5.2.0",
+    "concurrently": "10.1.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12",
+    "wait-on": "9.5.1"
+  }
+}
