@@ -53,6 +53,12 @@ const api: DesktopAPI = {
   setUpdatePrefs: (patch) => ipcRenderer.invoke('updates:set', patch),
   checkForUpdates: (options) => ipcRenderer.invoke('updates:check', options?.manual === true),
   setOnboardingSeen: (seen) => ipcRenderer.invoke('onboarding:set', seen),
+  confirmCloseWindow: () => ipcRenderer.send('window:close-confirm'),
+  onCloseRequest: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('window:close-request', handler)
+    return () => { ipcRenderer.removeListener('window:close-request', handler) }
+  },
   onOpenFile: (listener) => {
     const handler = (_event: IpcRendererEvent, file: OpenedFile) => listener(file)
     ipcRenderer.on('file:opened', handler)

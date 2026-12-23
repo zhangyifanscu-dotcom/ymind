@@ -326,7 +326,7 @@ export function PresentationOverlay({ sheet, fullscreen, onToggleFullscreen, onE
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.isComposing) return
+      if (e.isComposing || (e.target as Element)?.closest?.('.confirm-modal')) return
       // Stop every shortcut from reaching the editor (simple-mind-map listens on window).
       e.stopPropagation()
       const key = e.key

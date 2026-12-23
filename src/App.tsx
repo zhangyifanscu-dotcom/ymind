@@ -40,6 +40,7 @@ import { SheetBar } from './components/SheetBar'
 import { PresentationOverlay } from './components/PresentationOverlay'
 import { TemplateGalleryModal, type GalleryTemplate } from './components/TemplateGalleryModal'
 import { OnboardingModal } from './components/OnboardingModal'
+import { ConfirmModal, type ConfirmMode, type Decision } from './components/ConfirmModal'
 import { AboutModal } from './components/AboutModal'
 import { UpdateBanner, UpdateModal, type AvailableUpdate } from './components/UpdateModal'
 import { AiPanel, type AiNodeAction, type AiPanelRequest } from './components/AiPanel'
@@ -191,7 +192,7 @@ export function App() {
   const aiBridge = useRef({
     readRoot: (_sheetId: string): Topic | undefined => undefined,
     applyRoot: (_sheetId: string, _root: Topic) => {},
-    replaceMap: (_root: Topic): boolean => false,
+    replaceMap: async (_root: Topic) => false,
     appendCanvas: (_root: Topic) => {}
   })
   const histories = useRef(new Map<string, { history: string[]; activeHistoryIndex: number }>())
@@ -438,14 +439,54 @@ export function App() {
     setRecovery(null)
     // Re-arm the autosave effect: a save can clear the old snapshot while newer edits remain dirty.
     setBackupTick((tick) => tick + 1)
-    void clearRecovery().catch(() => {})
+    return clearRecovery().catch(() => {})
   }
-  function canDiscard() {
-    return (
-      (!dirty && !map?.renderer.textEdit.isShowTextEdit()) ||
-      window.confirm('当前文件有未保存的改动。确定要放弃吗？')
-    )
+  const pendingConfirm = useRef(false)
+  const [confirmation, setConfirmation] = useState<{
+    mode: ConfirmMode
+    name: string
+    onDecision: (choice: Decision) => void
+  } | null>(null)
+
+  function ask(mode: ConfirmMode, name: string): Promise<Decision> {
+    if (pendingConfirm.current) return Promise.resolve('cancel')
+    pendingConfirm.current = true
+    return new Promise((resolve) => {
+      setConfirmation({
+        mode,
+        name,
+        onDecision(choice) {
+          pendingConfirm.current = false
+          setConfirmation(null)
+          resolve(choice)
+        }
+      })
+    })
   }
+
+  async function confirmDiscard(mode: 'discard' | 'close' = 'discard') {
+    if (busy.current || pendingConfirm.current) return false
+    if (!dirty && !map?.renderer.textEdit.isShowTextEdit()) return true
+    const choice = await ask(mode, title)
+    if (choice === 'save') return save()
+    if (choice !== 'discard') return false
+    if (mode === 'close') {
+      setDirty(false)
+      await discardRecovery()
+    }
+    return true
+  }
+
+  // File pickers and IPC may complete after a newer edit has rendered.
+  const latestDiscard = useRef(confirmDiscard)
+  latestDiscard.current = confirmDiscard
+  useEffect(() => {
+    const api = window.electronAPI
+    return api?.onCloseRequest(async () => {
+      if (await latestDiscard.current('close')) api.confirmCloseWindow()
+    })
+  }, [])
+
   function replace(next: Workbook, options: { path?: string; name?: string; dirty?: boolean } = {}) {
     histories.current.clear()
     setBook(next)
@@ -457,8 +498,8 @@ export function App() {
     resetView(0)
     discardRecovery()
   }
-  function create() {
-    if (!busy.current && canDiscard()) replace({ sheets: [newSheet(1)] })
+  async function create() {
+    if (await confirmDiscard()) replace({ sheets: [newSheet(1)] })
   }
   function openTemplates() {
     stopEditing()
@@ -485,8 +526,8 @@ export function App() {
     setAboutOpen(true)
   }
   /** Template card 「新建使用」: replace the workbook with a clean templated sheet. */
-  function useTemplate(template: GalleryTemplate) {
-    if (busy.current || !canDiscard()) return false
+  async function useTemplate(template: GalleryTemplate) {
+    if (!(await confirmDiscard())) return false
     const next = instantiateTemplate(template)
     replace({ sheets: [next] }, { name: template.name, dirty: false })
     setGalleryOpen(false)
@@ -553,7 +594,8 @@ export function App() {
     busy.current = true
     try {
       const result = await openDocument(dropped)
-      if (result && canDiscard()) adopt(result)
+      busy.current = false
+      if (result && await latestDiscard.current()) adopt(result)
     } catch (e) {
       notify('打开失败 · ' + (e as Error).message)
     } finally {
@@ -562,7 +604,7 @@ export function App() {
   }
   async function openRecent(path: string) {
     const api = window.electronAPI
-    if (!api || busy.current || !canDiscard()) return
+    if (!api || !(await confirmDiscard())) return
     busy.current = true
     try {
       adopt(await openRecentDocument(await api.openRecentFile(path)))
@@ -579,13 +621,13 @@ export function App() {
    * in a ref so the mount-time IPC listener always sees the current document.
    */
   const incomingFile = useRef<(file: OpenedFile) => void>(() => {})
-  incomingFile.current = (opened: OpenedFile) => {
-    if (busy.current) {
+  incomingFile.current = async (opened: OpenedFile) => {
+    if (busy.current || pendingConfirm.current) {
       // A save/open is still in flight; retry with the freshest state shortly.
       window.setTimeout(() => incomingFile.current(opened), 80)
       return
     }
-    if (!canDiscard()) return
+    if (!(await confirmDiscard())) return
     busy.current = true
     void (async () => {
       try {
@@ -603,7 +645,7 @@ export function App() {
   const menuCommand = useRef<(command: MenuCommand) => void>(() => {})
   menuCommand.current = (command) => {
     // Mirror the keyboard handler: modal overlays own the shortcuts while open.
-    if (presenting || galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
+    if (pendingConfirm.current || presenting || galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
     if (command === 'check-updates') return void checkUpdates()
     if (command === 'new') create()
     else if (command === 'open') void open()
@@ -633,18 +675,18 @@ export function App() {
     setBackedUpAt(snapshot.savedAt)
   }
   async function save(format?: Format, as = false) {
-    if (!map || busy.current) return
+    if (!map || busy.current) return false
     busy.current = true
     try {
       const output = format ?? (/\.json$/i.test(file) ? 'json' : 'xmind')
       const current = snapshot()
       const serial = changes.current
       const path = await writeDocument(current, map, output, title, format || as ? undefined : file)
-      if (!path) return
+      if (!path) return false
       if (!format || as) {
         setFile(path)
         if (serial === changes.current) setDirty(false)
-        discardRecovery()
+        await discardRecovery()
       }
       if (output === 'xmind' || output === 'json') rememberRecent(path)
       notify(
@@ -652,8 +694,10 @@ export function App() {
           ' · ' +
           path.split(/[\\/]/).pop()
       )
+      return serial === changes.current
     } catch (e) {
       notify('保存失败 · ' + (e as Error).message)
+      return false
     } finally {
       busy.current = false
     }
@@ -677,11 +721,11 @@ export function App() {
     setBook(snapshot())
     resetView(i)
   }
-  function manage(action: 'add' | 'delete' | 'copy' | 'rename', value?: string) {
+  async function manage(action: 'add' | 'delete' | 'copy' | 'rename', value?: string) {
     const next = snapshot()
     let target = index
     if (action === 'delete') {
-      if (next.sheets.length < 2 || !window.confirm('确定要删除「' + sheet.title + '」吗？')) return
+      if (next.sheets.length < 2 || (await ask('delete', sheet.title)) !== 'delete') return
       next.sheets.splice(index, 1)
       histories.current.delete(sheet.id)
       target = Math.min(index, next.sheets.length - 1)
@@ -938,8 +982,8 @@ export function App() {
       sheets: b.sheets.map((s) => (s.id === sheetId ? { ...s, root: nextRoot } : s))
     }))
   }
-  function aiReplaceMap(root: Topic): boolean {
-    if (busy.current || !canDiscard()) return false
+  async function aiReplaceMap(root: Topic) {
+    if (!(await confirmDiscard())) return false
     const rootTitle = (root.data.text || 'AI 导图').replace(/\s+/g, ' ').trim().slice(0, 30) || 'AI 导图'
     const created = newSheet(1)
     created.title = rootTitle
@@ -1090,7 +1134,7 @@ export function App() {
       // The presentation overlay owns the keyboard while it is on screen.
       if (presenting) return
       // Modal overlays own their Esc / Tab keys and block editing shortcuts.
-      if (galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
+      if (pendingConfirm.current || galleryOpen || onboardingOpen || aboutOpen || updateOpen) return
       // A selected floating topic owns Delete/Backspace/Enter/F2 (not while its input is active).
       if (floatingSelectedUid && !floatingEditingUid) {
         if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1159,10 +1203,10 @@ export function App() {
       }
     }
     window.addEventListener('keydown', key, true)
-    window.addEventListener('beforeunload', before)
+    if (!window.electronAPI) window.addEventListener('beforeunload', before)
     return () => {
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('beforeunload', before)
+      if (!window.electronAPI) window.removeEventListener('beforeunload', before)
     }
   })
   return (
@@ -1171,7 +1215,7 @@ export function App() {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
-        if (!presenting && e.dataTransfer.files[0]) void open(e.dataTransfer.files[0])
+        if (!pendingConfirm.current && !presenting && e.dataTransfer.files[0]) void open(e.dataTransfer.files[0])
       }}
       onMouseDown={(e) => {
         if ((e.target as Element).closest('button')) {
@@ -1346,6 +1390,7 @@ export function App() {
           onDeleteCustom={removeCustomTemplate}
         />
       )}
+      {confirmation && <ConfirmModal {...confirmation} />}
       {onboardingOpen && <OnboardingModal onClose={closeOnboarding} />}
       {update && !onboardingOpen && !galleryOpen && !presenting && !aboutOpen && (
         updateOpen ? <UpdateModal update={update} onClose={dismissUpdate} /> :

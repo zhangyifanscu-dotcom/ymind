@@ -17,11 +17,11 @@ const mockAi = await startMockAiServer()
 let releaseMode = 'redirect'
 const releases = createServer((req, res) => {
   const notes = '<div class="markdown-body"><p>新增云端更新检查测试</p></div>'
-  if (req.url === '/releases/latest' && req.headers['user-agent'] === 'Ymind/1.0.1') {
+  if (req.url === '/releases/latest' && req.headers['user-agent'] === 'Ymind/1.0.2') {
     if (releaseMode === 'redirect') {
       return res.writeHead(302, { Location: '/releases/tag/v1.1.0' }).end()
     }
-    if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.1">Latest</a>')
+    if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.2">Latest</a>')
     if (releaseMode === 'empty') {
       return res.writeHead(302, { Location: '/releases' }).end()
     }
@@ -88,7 +88,6 @@ try {
     globalThis.__saveFile = paths.file
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: globalThis.__saveFile })
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [globalThis.__openFile] })
-    dialog.showMessageBoxSync = () => 1
   }, { file })
   // The disposable --user-data-dir also isolates the single-instance lock from
   // a user's running copy of the app.
@@ -96,7 +95,10 @@ try {
     resolve(await app.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(),
     resolve(folder).toLowerCase()
   )
+  assert.equal(await app.evaluate(({ app }) => app.getName()), 'Ymind')
   const page = await app.firstWindow()
+  const requestClose = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  const choose = (name) => page.getByRole('alertdialog').getByRole('button', { name, exact: true }).click()
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(8000)
@@ -180,7 +182,7 @@ try {
   await openFileMenu()
   await page.locator('.file-menu button', { hasText: '检查更新' }).click()
   await update.waitFor()
-  assert.match(await update.innerText(), /当前版本 v1\.0\.1 → 最新版本 v1\.1\.0/)
+  assert.match(await update.innerText(), /当前版本 v1\.0\.2 → 最新版本 v1\.1\.0/)
   assert.equal(await update.locator('.update-notes').innerText(), '新增云端更新检查测试')
   if (process.platform === 'win32') {
     assert.equal(await update.getByText('下载安装包').getAttribute('title'),
@@ -212,7 +214,7 @@ try {
   const emptyRelease = await page.evaluate(async () =>
     window.electronAPI.checkForUpdates({ manual: true }))
   assert.equal(emptyRelease.status, 'up-to-date')
-  assert.equal(emptyRelease.currentVersion, '1.0.1')
+  assert.equal(emptyRelease.currentVersion, '1.0.2')
   assert.equal(emptyRelease.releaseUrl, updateBase + '/releases')
   assert.equal('latestVersion' in emptyRelease, false)
   assert.equal((await prefs()).lastCheckedAt, emptyRelease.checkedAt)
@@ -232,7 +234,7 @@ try {
   const aboutText = (await about.locator('.about-modal').textContent()).replace(/\s+/g, ' ')
   for (const needle of [
     'Ymind',
-    'v1.0.1',
+    'v1.0.2',
     '跨平台多画布思维导图桌面软件',
     'Yifan Zhang',
     'Gemini Neon',
@@ -1140,10 +1142,6 @@ try {
   await page.locator('[contenteditable=true]:visible').waitFor({ state: 'detached' })
 
   // ---- Template Library: fishbone/swot, custom templates via Electron IPC --
-  // The floating-topic workbook is dirty; allow the template flow to discard it.
-  await page.evaluate(() => {
-    window.confirm = () => true
-  })
   assert.deepEqual(
     await page.evaluate(() => ({
       read: typeof window.electronAPI.readCustomTemplates,
@@ -1169,6 +1167,7 @@ try {
   assert.equal((await desktopCard.locator('h3').textContent()).trim(), '鱼骨图根因分析')
   // 「新建使用」 replaces the dirty workbook with a clean fishbone sheet.
   await desktopCard.getByRole('button', { name: '新建使用', exact: true }).click()
+  await choose('放弃改动')
   await desktopGallery.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.title === '鱼骨图根因分析 - Ymind')
   await page.locator('.layouts button.chosen', { hasText: '鱼骨图' }).waitFor()
@@ -1264,7 +1263,24 @@ try {
   console.log(
     'Electron launched; first-run Quick-Start Tutorial (auto-open, 4 steps, onboarding.json via IPC, reload persistence, File-menu reopen, Esc) and About Ymind (authors, real clipboard copy + toast, modal switch) plus title, save-as, overwrite, read, reopen, drop, recent files, recovery, Markdown import, Office exports, print IPC, Zen mode, Presentation mode, floating topics, the Template Library (search, use, insert, custom templates via IPC, reload, delete) and the AI assistant (IPC config, mock connection test, generate, expand, summarize, new canvas, quick actions) passed.'
   )
-  await app.close()
+  await requestClose()
+  await choose('取消')
+  assert.match(await page.title(), /^\*/)
+  await app.evaluate(({ dialog }) => {
+    dialog.showSaveDialog = async () => {
+      globalThis.__cancelledSave = true
+      return { canceled: true }
+    }
+  })
+  await requestClose()
+  await choose('保存并退出')
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' })
+  await page.waitForTimeout(300)
+  assert.equal(await app.evaluate(() => globalThis.__cancelledSave), true)
+  assert.match(await page.title(), /^\*/)
+  await requestClose()
+  await Promise.all([app.waitForEvent('close'), choose('不保存')])
+  await assert.rejects(readFile(join(folder, 'autosave-recovery.json')), { code: 'ENOENT' })
   app = undefined
 
   // ---- Command-line launch: cold start with a real .xmind ------------------
@@ -1349,6 +1365,8 @@ try {
     ])
   )
   await writeFile(warmFile, await warmZip.generateAsync({ type: 'nodebuffer' }))
+  await launchPage.locator('button[title="添加画布"]').click()
+  await launchPage.waitForFunction(() => document.title.startsWith('*'))
   const secondEnv = { ...process.env }
   // Playwright removes this for its own launches; a plain child process must too.
   delete secondEnv.ELECTRON_RUN_AS_NODE
@@ -1372,6 +1390,7 @@ try {
     })
   })
   assert.equal(secondExit, 0)
+  await launchPage.getByRole('alertdialog').getByText('保存并继续').click()
   await launchPage.waitForFunction(() => document.title === '第二实例.xmind - Ymind')
   await launchPage.locator('.toast', { hasText: '已打开 · 第二实例.xmind' }).waitFor()
   await launchPage.waitForFunction(() => document.querySelectorAll('.smm-node').length === 3)
@@ -1385,7 +1404,16 @@ try {
   await launchPage.keyboard.press('Control+s')
   await launchPage.locator('.toast', { hasText: '已保存 · 第二实例.xmind' }).waitFor()
   assert.deepEqual(launchErrors, [])
-  await launched.close()
+  await launchPage.locator('.smm-node').first().dblclick()
+  const activeEdit = launchPage.locator('[contenteditable=true]:visible')
+  await activeEdit.fill('退出时保存的主题')
+  await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  await Promise.all([
+    launched.waitForEvent('close'),
+    launchPage.getByRole('alertdialog').getByText('保存并退出').click()
+  ])
+  const savedWarm = await JSZip.loadAsync(await readFile(warmFile))
+  assert.match(await savedWarm.file('content.json').async('text'), /退出时保存的主题/)
   launched = undefined
   console.log('Command-line .xmind cold start and second-instance handoff passed.')
 
@@ -1410,13 +1438,19 @@ try {
   assert.equal(await missingPage.locator('.ob-overlay').count(), 0)
   assert.equal(await missingPage.evaluate(() => window.electronAPI.consumeLaunchFile()), null)
   assert.deepEqual(missingErrors, [])
-  await launched.close()
+  await Promise.all([
+    launched.waitForEvent('close'),
+    launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  ])
   launched = undefined
   console.log('Unreadable launch argument surfaced a toast and kept the editor usable.')
 } finally {
   releases.close()
-  await launched?.close()
-  await app?.close()
+  for (const instance of [launched, app]) {
+    await instance?.evaluate(({ BrowserWindow }) => {
+      for (const win of BrowserWindow.getAllWindows()) win.destroy()
+    }).catch(() => {})
+  }
   await mockAi.close()
   if (dirname(resolve(folder)) === resolve(tmpdir()) && folder.startsWith(join(tmpdir(), 'ymind-test-'))) {
     await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

@@ -32,7 +32,12 @@ try {
   })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('dialog', (dialog) => dialog.accept())
+  page.on('dialog', (dialog) => {
+    if (dialog.type() === 'confirm') errors.push('Unexpected native confirm')
+    return dialog.accept()
+  })
+  const confirm = page.getByRole('alertdialog')
+  const choose = (name) => confirm.getByRole('button', { name, exact: true }).click()
   page.setDefaultTimeout(7000)
   const settle = () => page.waitForTimeout(170)
   const byTitle = (title) => page.locator('button[title^="' + title + '"]').first()
@@ -62,8 +67,9 @@ try {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(await loadExampleWorkbook()))
   }
-  const openExample = async () => {
+  const openExample = async (discardDraft = false) => {
     await page.locator('input[accept=".xmind,.json,.md,.markdown"]').setInputFiles(exampleFile)
+    if (discardDraft) await choose('放弃改动')
     await count(25)
     await settle()
     // Give the fixture an .xmind save target (via the real "另存为 Xmind" path)
@@ -162,7 +168,7 @@ try {
   const aboutText = (await about.locator('.about-modal').textContent()).replace(/\s+/g, ' ')
   for (const needle of [
     'Ymind',
-    'v1.0.1',
+    'v1.0.2',
     '跨平台多画布思维导图桌面软件',
     'Yifan Zhang',
     'Gemini Neon',
@@ -202,7 +208,7 @@ try {
   await count(2)
   await topic('草稿分支').waitFor()
   // Load the demo workbook as a fixture for the feature-focused assertions below.
-  await openExample()
+  await openExample(true)
 
   await count(25)
   await settle()
@@ -480,8 +486,28 @@ try {
   await count(1)
   await byTitle('画布选项').click()
   await button('删除画布').click()
+  await choose('取消')
+  assert.equal(await page.locator('.sheet').count(), 3)
+  await byTitle('画布选项').click()
+  await button('删除画布').click()
+  await choose('删除画布')
+  assert.equal(await page.locator('.sheet').count(), 2)
   await button('画布 1').click()
   await count(27)
+  await byTitle('新建').click()
+  await confirm.waitFor()
+  await page.mouse.move(10, 10)
+  await page.screenshot({ path: 'docs/smoke-confirm-modal.png' })
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  assert.equal(await confirm.locator(':focus').textContent(), '放弃改动')
+  await page.keyboard.press('Escape')
+  await confirm.waitFor({ state: 'detached' })
+  await byTitle('新建').click()
+  await confirm.waitFor()
+  await page.mouse.click(10, 10)
+  await confirm.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.sheet').count(), 2)
   const bytes = await save(() => press('Control+s'))
   const zip = await JSZip.loadAsync(bytes)
   const sheets = JSON.parse(await zip.file('content.json').async('text'))
@@ -576,10 +602,13 @@ try {
   await topic('新主题').waitFor()
 
   // Markdown import is an unsaved workbook: Ctrl+S downloads .xmind instead of overwriting .md.
+  await byTitle('添加画布').click()
+  await page.waitForFunction(() => document.title.startsWith('*'))
   const markdown = ['# 导入测试', '', '- 根主题 #标签', '  - 子主题 [链接](https://example.org)', '    > 备注', ''].join('\n')
   await page
     .locator('input[accept=".xmind,.json,.md,.markdown"]')
     .setInputFiles({ name: '笔记.md', mimeType: 'text/markdown', buffer: Buffer.from(markdown) })
+  await choose('放弃改动')
   await count(2)
   await page.locator('.toast', { hasText: '已导入 Markdown · 笔记.md' }).waitFor()
   assert.match(await page.title(), /^\* 笔记 - Ymind$/)
@@ -1165,6 +1194,7 @@ try {
   assert.match(await templateCard.textContent(), /鱼骨图/)
   // 新建使用 replaces the workbook with a clean fishbone-layout sheet.
   await templateCard.getByRole('button', { name: '新建使用', exact: true }).click()
+  await choose('放弃改动')
   await templateGallery.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.title === '鱼骨图根因分析 - Ymind')
   assert.equal(await page.title(), '鱼骨图根因分析 - Ymind')

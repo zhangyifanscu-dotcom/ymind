@@ -92,6 +92,8 @@ export interface DesktopAPI {
   /** Atomically persist the dismissed flag to userData/onboarding.json. */
   setOnboardingSeen(seen: boolean): Promise<void>
   /** Listen for files handed over by a second instance or macOS open-file. */
+  confirmCloseWindow(): void
+  onCloseRequest(listener: () => void): () => void
   onOpenFile(listener: (file: OpenedFile) => void): () => void
   /** Listen for File-menu commands sent by the native macOS application menu. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void

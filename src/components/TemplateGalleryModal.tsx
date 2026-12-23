@@ -31,7 +31,7 @@ interface Props {
   customTemplates: CustomTemplateData[]
   onClose: () => void
   /** Replace the current workbook. Returns false when discarding was cancelled. */
-  onUseTemplate: (template: GalleryTemplate) => boolean
+  onUseTemplate: (template: GalleryTemplate) => Promise<boolean>
   /** Append the instantiated template as a new sheet and switch to it. */
   onInsertTemplate: (template: GalleryTemplate) => void
   onSaveCurrent: (

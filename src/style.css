@@ -4382,3 +4382,85 @@ dialog.update-modal {
     gap: 4px;
   }
 }
+
+.confirm-modal {
+  width: min(424px, 94vw);
+  padding: 0;
+  border: 1px solid #ffffffb3;
+  border-radius: 20px;
+  color: #1b2435;
+  background: white;
+  box-shadow: 0 24px 80px #16243c38, 0 4px 16px #16243c12;
+}
+.confirm-modal::backdrop {
+  background: rgb(23 34 55 / 27%);
+  backdrop-filter: blur(5px);
+}
+.confirm-card {
+  padding: 28px;
+}
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: #fff3d9;
+  color: #b86a04;
+}
+.confirm-icon.danger {
+  background: #ffebe9;
+  color: #cc3129;
+}
+.confirm-card h2 {
+  margin: 18px 0 7px;
+  font-size: 19px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.confirm-card p {
+  margin: 0;
+  font-size: 14px;
+  color: #5e687b;
+  line-height: 1.7;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}
+.confirm-actions button {
+  padding: 0 16px;
+  height: 38px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+.confirm-actions button:focus-visible {
+  outline: 3px solid #5786e2;
+  outline-offset: 3px;
+}
+.confirm-discard {
+  color: #bd342c;
+  margin-right: auto;
+  margin-left: -10px;
+}
+.confirm-discard:hover {
+  color: #ab2b24;
+  background: var(--soft);
+}
+.confirm-cancel {
+  border: 1px solid #dfe3eb;
+  color: #40495a;
+}
+.confirm-primary {
+  color: white;
+  background: #d83c33;
+  box-shadow: 0 3px 7px #d83c3326;
+}
+.confirm-primary:hover {
+  color: white;
+  background: #c22d26;
+}

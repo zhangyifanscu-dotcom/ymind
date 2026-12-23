@@ -86,7 +86,7 @@ interface Props {
   onRequestHandled?: () => void
   readRoot: (sheetId: string) => Topic | undefined
   onApplyRoot: (sheetId: string, root: Topic) => void
-  onReplaceMap: (root: Topic) => boolean
+  onReplaceMap: (root: Topic) => Promise<boolean>
   onAppendCanvas: (root: Topic) => void
   notify: (text: string) => void
   onClose: () => void
@@ -264,7 +264,7 @@ export function AiPanel(props: Props) {
       const fallbackTitle = text.replace(/\s+/g, ' ').trim().slice(0, 20) || 'AI 生成主题'
       const root = parseAiTopicTree(response.content, fallbackTitle)
       if (kind === 'replace') {
-        const applied = props.onReplaceMap(root)
+        const applied = await props.onReplaceMap(root)
         if (!applied) return
         setLastResult('已生成新导图 · ' + root.data.text)
         props.notify('AI 已生成新导图 · ' + root.data.text)

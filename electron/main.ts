@@ -17,6 +17,8 @@ import { registerAiIpc } from './ai'
 import { registerUpdateIpc } from './updater'
 import { documentPathFor, isValidLocalPath } from './paths'
 
+app.setName('Ymind')
+
 const writable = new Set<string>()
 const extensions = new Set(['xmind', 'json', 'svg', 'png', 'md', 'pdf', 'docx', 'xlsx', 'opml'])
 const RECOVERY_LIMIT = 16 * 1024 * 1024
@@ -297,6 +299,7 @@ function bindIPC() {
     const file = documentPath(path)
     if (!writable.has(file)) {
       const { response } = await dialog.showMessageBox(win, {
+        title: 'Ymind',
         message: '允许读取此文件？',
         detail: file,
         buttons: ['取消', '打开'],
@@ -310,6 +313,7 @@ function bindIPC() {
     const file = documentPath(path)
     if (!writable.has(file)) {
       const { response } = await dialog.showMessageBox(win, {
+        title: 'Ymind',
         message: '允许覆盖此文件？',
         detail: file,
         buttons: ['取消', '保存'],
@@ -571,21 +575,29 @@ function createWindow() {
     }
   })
   if (process.platform !== 'darwin') win.setMenu(null)
-  win.webContents.on('did-start-loading', () => {
-    rendererReady = false
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) rendererReady = false
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
-  win.webContents.on('will-prevent-unload', (e) => {
-    if (
-      dialog.showMessageBoxSync(win, {
-        message: '有未保存的改动，确定要放弃吗？',
-        buttons: ['继续编辑', '放弃改动'],
-        cancelId: 0
-      }) === 1
-    )
-      e.preventDefault()
+  let forceClose = false
+  const contents = win.webContents
+  contents.on('render-process-gone', () => { rendererReady = false })
+  contents.on('did-fail-load', (_, _code, _description, _url, mainFrame) => {
+    if (mainFrame) rendererReady = false
   })
+  win.on('close', (event) => {
+    if (forceClose || !rendererReady || contents.isDestroyed() || contents.isCrashed()) return
+    event.preventDefault()
+    contents.send('window:close-request')
+  })
+  const confirmClose = (event: Electron.IpcMainEvent) => {
+    if (event.sender !== contents || win.isDestroyed()) return
+    forceClose = true
+    win.close()
+  }
+  ipcMain.on('window:close-confirm', confirmClose)
+  win.once('closed', () => ipcMain.removeListener('window:close-confirm', confirmClose))
   win.once('ready-to-show', () => {
     if (app.isPackaged || !process.argv.includes('--smoke-test')) win.show()
   })
