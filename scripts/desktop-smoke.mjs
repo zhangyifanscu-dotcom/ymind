@@ -10,17 +10,18 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { runAiAssistantSmoke } from './ai-smoke-flow.mjs'
 import { startMockAiServer } from './mock-ai-server.mjs'
+import { loadExampleWorkbook } from './example-fixture.mjs'
 
 const folder = await mkdtemp(join(tmpdir(), 'ymind-test-'))
 const mockAi = await startMockAiServer()
 let releaseMode = 'redirect'
 const releases = createServer((req, res) => {
   const notes = '<div class="markdown-body"><p>新增云端更新检查测试</p></div>'
-  if (req.url === '/releases/latest' && req.headers['user-agent'] === 'Ymind/1.0.0') {
+  if (req.url === '/releases/latest' && req.headers['user-agent'] === 'Ymind/1.0.1') {
     if (releaseMode === 'redirect') {
       return res.writeHead(302, { Location: '/releases/tag/v1.1.0' }).end()
     }
-    if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.0">Latest</a>')
+    if (releaseMode === 'html') return res.end('<a href="/releases/tag/v1.0.1">Latest</a>')
     if (releaseMode === 'empty') {
       return res.writeHead(302, { Location: '/releases' }).end()
     }
@@ -47,6 +48,10 @@ const floatingFile = join(folder, '测试自由主题.xmind')
 const markdown = ['# 导入', '', '- 根主题 #标签', '  - 子主题 [官网](https://example.org)', '    > 备注', ''].join('\n')
 await writeFile(mdFile, markdown)
 await writeFile(dropMd, ['# 拖入', '', '- 拖入根', '  - 拖入子', ''].join('\n'))
+// The app boots into a blank canvas; the rich demo workbook lives in
+// src/model.ts as a fixture and is opened through the regular JSON path.
+const exampleFile = join(folder, '产品发布计划.json')
+await writeFile(exampleFile, JSON.stringify(await loadExampleWorkbook()))
 /** A tiny but valid 8 kHz mono WAV used as the voice note fixture. */
 function wav(seconds = 0.25, rate = 8000) {
   const samples = Math.floor(seconds * rate)
@@ -95,7 +100,9 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(8000)
-  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 25)
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
+  assert.equal((await page.locator('.smm-node').textContent()).trim(), '中心主题')
+  await page.waitForFunction(() => document.title === '未命名导图 - Ymind')
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined')
   assert.equal(await page.evaluate(() => typeof window.electronAPI.openFileDialog), 'function')
   assert.equal(await page.evaluate(() => typeof window.electronAPI.saveBinaryFile), 'function')
@@ -146,7 +153,7 @@ try {
 
   // Reload: the Electron-persisted flag prevents the tutorial from reappearing.
   await page.reload()
-  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 25)
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
   await page.waitForTimeout(350)
   assert.equal(await onboarding.count(), 0)
   assert.equal(await page.evaluate(() => window.electronAPI.getOnboardingSeen()), true)
@@ -173,7 +180,7 @@ try {
   await openFileMenu()
   await page.locator('.file-menu button', { hasText: '检查更新' }).click()
   await update.waitFor()
-  assert.match(await update.innerText(), /当前版本 v1\.0\.0 → 最新版本 v1\.1\.0/)
+  assert.match(await update.innerText(), /当前版本 v1\.0\.1 → 最新版本 v1\.1\.0/)
   assert.equal(await update.locator('.update-notes').innerText(), '新增云端更新检查测试')
   if (process.platform === 'win32') {
     assert.equal(await update.getByText('下载安装包').getAttribute('title'),
@@ -205,7 +212,7 @@ try {
   const emptyRelease = await page.evaluate(async () =>
     window.electronAPI.checkForUpdates({ manual: true }))
   assert.equal(emptyRelease.status, 'up-to-date')
-  assert.equal(emptyRelease.currentVersion, '1.0.0')
+  assert.equal(emptyRelease.currentVersion, '1.0.1')
   assert.equal(emptyRelease.releaseUrl, updateBase + '/releases')
   assert.equal('latestVersion' in emptyRelease, false)
   assert.equal((await prefs()).lastCheckedAt, emptyRelease.checkedAt)
@@ -225,7 +232,7 @@ try {
   const aboutText = (await about.locator('.about-modal').textContent()).replace(/\s+/g, ' ')
   for (const needle of [
     'Ymind',
-    'v1.0.0',
+    'v1.0.1',
     '跨平台多画布思维导图桌面软件',
     'Yifan Zhang',
     'Gemini Neon',
@@ -251,6 +258,40 @@ try {
   assert.equal(await about.count(), 0)
   await onboarding.getByRole('button', { name: '跳过教程', exact: true }).click()
   await onboarding.waitFor({ state: 'detached' })
+
+  // ---- Blank initial canvas: one clean sheet, never the demo workbook ------
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
+  assert.equal((await page.locator('.smm-node').textContent()).trim(), '中心主题')
+  assert.equal((await page.locator('.sheet .sheet-name').first().innerText()).trim(), '画布 1')
+  await page.waitForFunction(() => document.title === '未命名导图 - Ymind')
+  // The blank canvas is editable straight away: add a child through the keyboard.
+  await page.locator('.smm-node').first().click()
+  await page.keyboard.press('Tab')
+  await page.locator('[contenteditable=true]:visible').waitFor()
+  await page.keyboard.insertText('草稿分支')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 2)
+  await page.locator('.smm-node').filter({ hasText: '草稿分支' }).first().waitFor()
+  // Reload discards the unsaved draft and proves the app still boots blank.
+  await page.reload()
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
+  await page.waitForFunction(() => document.title === '未命名导图 - Ymind')
+
+  // Open the demo workbook fixture (src/model.ts example()) through Ctrl+O and
+  // save it as the Xmind file the rest of this flow edits and reopens.
+  await app.evaluate((_, p) => {
+    globalThis.__openFile = p
+  }, exampleFile)
+  await page.keyboard.press('Control+o')
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 25)
+  await app.evaluate((_, p) => {
+    globalThis.__saveFile = p
+    globalThis.__openFile = p
+  }, file)
+  await page.locator('.top .title').click()
+  await page.locator('.file-menu button', { hasText: '另存为 Xmind' }).click()
+  await page.waitForFunction(() => document.title === '测试导图.xmind - Ymind')
+  assert.ok(!(await page.title()).startsWith('*'))
 
   // ---- Zen / focus mode (native fullscreen through the preload bridge) ----
   const isFullScreen = () =>
@@ -1172,7 +1213,7 @@ try {
   )
   // Reload: custom templates come back over IPC from userData, not localStorage.
   await page.reload()
-  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 25)
+  await page.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
   await dButton('模板库').click()
   await desktopGallery.waitFor()
   await desktopGallery.getByRole('tab', { name: /我的模板/ }).click()
@@ -1364,8 +1405,8 @@ try {
   missingPage.on('pageerror', (e) => missingErrors.push(e.message))
   missingPage.setDefaultTimeout(8000)
   await missingPage.locator('.toast', { hasText: '打开失败 ·' }).waitFor()
-  await missingPage.waitForFunction(() => document.querySelectorAll('.smm-node').length === 25)
-  await missingPage.waitForFunction(() => document.title === '产品发布计划 - Ymind')
+  await missingPage.waitForFunction(() => document.querySelectorAll('.smm-node').length === 1)
+  await missingPage.waitForFunction(() => document.title === '未命名导图 - Ymind')
   assert.equal(await missingPage.locator('.ob-overlay').count(), 0)
   assert.equal(await missingPage.evaluate(() => window.electronAPI.consumeLaunchFile()), null)
   assert.deepEqual(missingErrors, [])

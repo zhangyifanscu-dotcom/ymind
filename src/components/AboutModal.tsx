@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, GraduationCap, MessageCircle, User, X } from 'lucide-react'
 
-export const ABOUT_VERSION = 'v1.0.0'
+/** Injected at build time from package.json, so it always matches the installers. */
+export const ABOUT_VERSION = 'v' + __APP_VERSION__
 export const WECHAT_ID = 'zhangyifan5045'
 
 /**

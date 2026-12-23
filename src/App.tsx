@@ -44,7 +44,6 @@ import { AboutModal } from './components/AboutModal'
 import { UpdateBanner, UpdateModal, type AvailableUpdate } from './components/UpdateModal'
 import { AiPanel, type AiNodeAction, type AiPanelRequest } from './components/AiPanel'
 import {
-  example,
   newSheet,
   duplicate,
   uid,
@@ -105,11 +104,11 @@ const recoveryLabel = (snapshot: RecoverySnapshot) =>
   snapshot.filePath ? snapshot.filePath.split(/[\\/]/).pop() || snapshot.filePath : snapshot.name || '未命名导图'
 
 export function App() {
-  const [book, setBook] = useState<Workbook>(example)
+  const [book, setBook] = useState<Workbook>(() => ({ sheets: [newSheet(1)] }))
   const [index, setIndex] = useState(0)
   const [revision, reload] = useState(0)
   const [file, setFile] = useState('')
-  const [name, setName] = useState('产品发布计划')
+  const [name, setName] = useState('未命名导图')
   const [dirty, setDirty] = useState(false)
   const changes = useRef(0)
   const [map, setMap] = useState<MindMap>()

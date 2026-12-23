@@ -1,3 +1,6 @@
+/** Injected by Vite's `define` from package.json `version`. */
+declare const __APP_VERSION__: string
+
 declare module 'simple-mind-map/src/plugins/AssociativeLine.js' {
   export default class AssociativeLine {
     isCreatingLine: boolean

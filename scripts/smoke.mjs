@@ -5,6 +5,7 @@ import JSZip from 'jszip'
 import { readFile } from 'node:fs/promises'
 import { runAiAssistantSmoke } from './ai-smoke-flow.mjs'
 import { startMockAiServer } from './mock-ai-server.mjs'
+import { loadExampleWorkbook } from './example-fixture.mjs'
 
 // Exercise the built renderer and its native browser file fallback without a desktop session.
 const mockAi = await startMockAiServer()
@@ -53,6 +54,28 @@ try {
   const download = async (action) => {
     const [event] = await Promise.all([page.waitForEvent('download'), action()])
     return { name: event.suggestedFilename(), bytes: await readFile(await event.path()) }
+  }
+  // The app boots into a blank canvas; the rich demo workbook lives in
+  // src/model.ts as a test fixture and is opened through the regular JSON path.
+  const exampleFile = {
+    name: '产品发布计划.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(await loadExampleWorkbook()))
+  }
+  const openExample = async () => {
+    await page.locator('input[accept=".xmind,.json,.md,.markdown"]').setInputFiles(exampleFile)
+    await count(25)
+    await settle()
+    // Give the fixture an .xmind save target (via the real "另存为 Xmind" path)
+    // so later Ctrl+S shortcuts keep downloading Xmind archives.
+    await page.locator('.top .title').click()
+    const [saved] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('.file-menu button', { hasText: '另存为 Xmind' }).click()
+    ])
+    assert.equal(saved.suggestedFilename(), '产品发布计划.xmind')
+    await count(25)
+    await settle()
   }
   /** A tiny but valid 8 kHz mono WAV, used as a voice note fixture. */
   const wav = (seconds = 0.25, rate = 8000) => {
@@ -113,7 +136,7 @@ try {
 
   // Reload: the dismissed tutorial stays dismissed.
   await page.reload()
-  await count(25)
+  await count(1)
   await page.waitForTimeout(350)
   assert.equal(await onboarding.count(), 0)
 
@@ -139,7 +162,7 @@ try {
   const aboutText = (await about.locator('.about-modal').textContent()).replace(/\s+/g, ' ')
   for (const needle of [
     'Ymind',
-    'v1.0.0',
+    'v1.0.1',
     '跨平台多画布思维导图桌面软件',
     'Yifan Zhang',
     'Gemini Neon',
@@ -164,6 +187,22 @@ try {
   assert.equal(await about.count(), 0)
   await onboarding.getByRole('button', { name: '跳过教程', exact: true }).click()
   await onboarding.waitFor({ state: 'detached' })
+
+  // ---- Blank initial canvas: one clean sheet, never the demo workbook ------
+  await count(1)
+  assert.equal((await topic('中心主题').textContent()).trim(), '中心主题')
+  assert.equal((await page.locator('.sheet .sheet-name').first().innerText()).trim(), '画布 1')
+  await page.waitForFunction(() => document.title === '未命名导图 - Ymind')
+  assert.ok(!(await page.title()).startsWith('*'))
+  // The blank canvas is editable straight away: add a child through the keyboard.
+  await topic('中心主题').click()
+  await press('Tab')
+  await page.keyboard.insertText('草稿分支')
+  await press('Enter')
+  await count(2)
+  await topic('草稿分支').waitFor()
+  // Load the demo workbook as a fixture for the feature-focused assertions below.
+  await openExample()
 
   await count(25)
   await settle()
@@ -578,9 +617,11 @@ try {
   await banner.getByRole('button', { name: '忽略' }).click()
   await banner.waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(() => localStorage.getItem('ymind:autosave-recovery')), null)
+  // Ignoring the backup returns to the blank initial canvas, not the demo.
+  await count(1)
 
   // ===== Xmind parity: context menus, stickers, formulas, voice notes, attachments =====
-  await count(25)
+  await openExample()
   await byTitle('适应画布').click()
   await settle()
   const menu = page.locator('.context-menu')
@@ -1187,7 +1228,7 @@ try {
 
   // Reload: the custom template is still in 我的模板 and the modal closes on Esc.
   await page.reload()
-  await count(25)
+  await count(1)
   await byTitle('模板库').click()
   await templateGallery.waitFor()
   assert.match(await templateGallery.locator('.tpl-pill', { hasText: '我的模板' }).textContent(), /1/)
@@ -1213,7 +1254,7 @@ try {
   await templateGallery.locator('.tpl-empty').waitFor()
   await page.locator('.tpl-overlay').click({ position: { x: 6, y: 6 } })
   await templateGallery.waitFor({ state: 'detached' })
-  await count(25)
+  await count(1)
 
   // ---- AI 助手: local OpenAI-compatible mock, browser fetch fallback --------
   await runAiAssistantSmoke({

@@ -1,6 +1,6 @@
 # Ymind
 
-简体中文桌面思维导图编辑器。首屏是可编辑的「产品发布计划」，点击左上方的新建按钮或按 Ctrl+N 可从空白中心主题开始。编辑和转换都在本机完成。
+简体中文桌面思维导图编辑器。首屏是一张干净的空白画布（`画布 1` 的「中心主题」），点击左上方的新建按钮或按 Ctrl+N 可随时从空白中心主题重新开始。编辑和转换都在本机完成。
 
 ![Ymind 工作区](docs/workspace.png)
 
@@ -34,8 +34,8 @@ npm run dev
 
 | 文件 | 说明 |
 | --- | --- |
-| `release/Ymind-1.0.0-setup.exe` | NSIS 安装程序。非一键安装，可选择安装目录（默认按当前用户安装），创建桌面和开始菜单的 `Ymind` 快捷方式，并注册 `.xmind` 文件关联；卸载不删除用户数据（最近文件、自定义模板、AI 设置等） |
-| `release/Ymind-1.0.0-portable.exe` | 便携版单文件，不写入安装目录和注册表 |
+| `release/Ymind-1.0.1-setup.exe` | NSIS 安装程序。非一键安装，可选择安装目录（默认按当前用户安装），创建桌面和开始菜单的 `Ymind` 快捷方式，并注册 `.xmind` 文件关联；开始菜单 `Ymind` 文件夹里另有「卸载 Ymind.lnk」卸载入口；卸载不删除用户数据（最近文件、自定义模板、AI 设置等） |
+| `release/Ymind-1.0.1-portable.exe` | 便携版单文件，不写入安装目录和注册表 |
 
 分发时把这两个文件发给用户即可。当前未配置 Windows 代码签名证书，首次运行安装程序时 SmartScreen 可能提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」继续。
 
@@ -53,8 +53,8 @@ npm run dist:mac -- --arm64 --x64     # 同时构建 Apple Silicon 与 Intel 版
 
 产物输出到 `release/`：
 
-- `Ymind-1.0.0-arm64.dmg`、`Ymind-1.0.0-x64.dmg`
-- `Ymind-1.0.0-arm64.zip`、`Ymind-1.0.0-x64.zip`
+- `Ymind-1.0.1-arm64.dmg`、`Ymind-1.0.1-x64.dmg`
+- `Ymind-1.0.1-arm64.zip`、`Ymind-1.0.1-x64.zip`
 
 打开 DMG 后，把 `Ymind.app` 拖进 `Applications` 文件夹即可。应用图标来自 1024×1024 的 `public/ymind.png`（由 `public/mark.svg` 渲染），electron-builder 在 macOS 上会自动把它转换为 `.icns`，不需要在 Windows 上预先生成。应用把 `.xmind` 声明为可编辑文档类型；主要窗口关闭后应用仍留在 Dock，点击 Dock 图标或在访达中再次打开 `.xmind` 会重建窗口并载入文件。
 
@@ -73,12 +73,12 @@ npm run dist:mac -- --arm64 --x64     # 同时构建 Apple Silicon 与 Intel 版
 
 ## GitHub Actions 自动构建
 
-`.github/workflows/release.yml` 在推送 `v*` 标签（例如 `git tag v1.0.0 && git push origin v1.0.0`）或在 Actions 页面手动执行 `workflow_dispatch` 时触发。两个矩阵作业都会运行 `npm ci` 和 `npm test`：
+`.github/workflows/release.yml` 在推送 `v*` 标签（例如 `git tag v1.0.1 && git push origin v1.0.1`）或在 Actions 页面手动执行 `workflow_dispatch` 时触发。两个矩阵作业（`fail-fast: false`）都会运行 `npm ci` 和 `npm test`：
 
-- `windows-latest`：运行 `npm run dist:win`，上传 `Ymind-*.exe`；
-- `macos-latest`：运行 `npm run dist:mac -- --arm64 --x64`，上传 `Ymind-*.dmg` 和 `Ymind-*.zip`。
+- `windows-latest`：运行 `npm run dist:win`，上传 `Ymind-*.exe`（NSIS 安装程序与便携版）；
+- `macos-15-intel`：运行 `npm run dist:mac -- --arm64 --x64`，上传 `Ymind-*.dmg` 和 `Ymind-*.zip`。
 
-产物以 Actions Artifacts（`ymind-windows-x64`、`ymind-macos`，保留 30 天）形式提供下载，工作流不会自动创建 GitHub Release。macOS 作业使用 `CSC_IDENTITY_AUTO_DISCOVERY=false` 跳过查找开发者证书，仍按 `build.mac.identity: "-"` 做 ad-hoc 签名。
+两个作业都设置 `CSC_IDENTITY_AUTO_DISCOVERY=false` 跳过查找代码签名证书，macOS 仍按 `build.mac.identity: "-"` 做 ad-hoc 签名。产物先以 Actions Artifacts（`ymind-windows-x64`、`ymind-macos`，保留 30 天）形式提供下载；推送标签时，只要构建矩阵的结果为 `success` 或 `failure`（一个平台失败不会阻止另一个平台上传产物），`publish` 作业就会用 `softprops/action-gh-release@v2` 创建或更新 GitHub Release，并附上已上传的 `.exe`、`.dmg` 和 `.zip` 文件。`workflow_dispatch` 只构建，不发布 Release。
 
 ## 编辑
 
